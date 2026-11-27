@@ -86,6 +86,7 @@ import android.telephony.ims.feature.ConnectionFailureInfo;
 import android.telephony.ims.stub.ImsRegistrationImplBase;
 import android.text.TextUtils;
 import android.util.SparseArray;
+import android.util.SparseIntArray;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.telephony.cdma.CdmaSmsBroadcastConfigInfo;
@@ -1314,6 +1315,28 @@ public class RIL extends BaseCommands implements CommandsInterface {
         }
     }
 
+    /** Serial -> further responses still due for a request that sent several HIDL calls. */
+    private final SparseIntArray mExtraResponses = new SparseIntArray();
+
+    private void expectExtraResponses(int serial, int count) {
+        synchronized (mExtraResponses) {
+            mExtraResponses.put(serial, count);
+        }
+    }
+
+    private boolean consumeExtraResponse(int serial) {
+        synchronized (mExtraResponses) {
+            int left = mExtraResponses.get(serial, 0);
+            if (left <= 0) return false;
+            if (left == 1) {
+                mExtraResponses.delete(serial);
+            } else {
+                mExtraResponses.put(serial, left - 1);
+            }
+            return true;
+        }
+    }
+
     /** Requests already reported as unsupported by this device's radio HAL. */
     private final Set<String> mUnsupportedRequestsLogged = ConcurrentHashMap.newKeySet();
 
@@ -1353,8 +1376,15 @@ public class RIL extends BaseCommands implements CommandsInterface {
             service = HAL_SERVICE_IMS;
         }
         if (proxy == null || proxy.isEmpty()) {
-            riljLoge(String.format("Unable to complete %s because service %s is not available.",
-                    request, serviceToString(service)));
+            String msg = String.format("Unable to complete %s because service %s is not available.",
+                    request, serviceToString(service));
+            if (service >= HAL_SERVICE_IMS && !isRadioServiceSupported(service)) {
+                // The device's radio HAL has no such service at all (e.g. no AIDL IRadioIms on
+                // a HIDL radio): a capability gap, like the version checks below.
+                logUnsupportedRequest(request, msg);
+            } else {
+                riljLoge(msg);
+            }
             if (result != null) {
                 AsyncResult.forMessage(result, null,
                         CommandException.fromRilErrno(RADIO_NOT_AVAILABLE));
@@ -4057,6 +4087,11 @@ public class RIL extends BaseCommands implements CommandsInterface {
             riljLog(rr.serialString() + "> " + RILUtils.requestToString(rr.mRequest));
         }
 
+        // On HIDL radios RadioNetworkProxy makes one call per SignalThresholdInfo with this
+        // serial, and the HAL answers each: only the first answer finds rr.
+        if (!networkProxy.isAidl() && signalThresholdInfos.size() > 1) {
+            expectExtraResponses(rr.mSerial, signalThresholdInfos.size() - 1);
+        }
         radioServiceInvokeHelper(HAL_SERVICE_NETWORK, rr, "setSignalStrengthReportingCriteria",
                 () -> {
                     networkProxy.setSignalStrengthReportingCriteria(rr.mSerial,
@@ -5281,6 +5316,13 @@ public class RIL extends BaseCommands implements CommandsInterface {
 
         rr = findAndRemoveRequestFromList(serial);
         if (rr == null) {
+            if (consumeExtraResponse(serial)) {
+                if (RILJ_LOGD) {
+                    riljLog("processResponse: extra response for serial " + serial
+                            + " (one HIDL call per item), error: " + error);
+                }
+                return null;
+            }
             riljLoge("processResponse: Unexpected response! serial: " + serial
                     + ", error: " + error);
             return null;
