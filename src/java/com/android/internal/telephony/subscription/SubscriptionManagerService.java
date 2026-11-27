@@ -1743,6 +1743,12 @@ public class SubscriptionManagerService extends ISub.Stub {
             currentUsageSetting = SubscriptionManager.USAGE_SETTING_DEFAULT;
         }
 
+        // USAGE_SETTING_UNKNOWN is what the caller passes when the carrier config does not set
+        // KEY_CELLULAR_USAGE_SETTING_INT (the default): no preference, so no change and no error.
+        if (preferredUsageSetting == SubscriptionManager.USAGE_SETTING_UNKNOWN) {
+            return currentUsageSetting;
+        }
+
         // Range check the inputs, and on failure, make no changes
         if (preferredUsageSetting < SubscriptionManager.USAGE_SETTING_DEFAULT
                 || preferredUsageSetting > SubscriptionManager.USAGE_SETTING_DATA_CENTRIC) {
