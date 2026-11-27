@@ -1052,7 +1052,11 @@ public class SignalStrengthController extends Handler {
             mNrarfcnRangeListForRsrpBoost = convertEarfcnStringArrayToPairList(
                     nrarfcnsStringArrayForRsrpBoost);
 
-            if ((mNrRsrpBoost == null && mNrarfcnRangeListForRsrpBoost != null)
+            if (mNrRsrpBoost == null && nrarfcnsStringArrayForRsrpBoost == null) {
+                // Neither key set (the default). convertEarfcnStringArrayToPairList(null)
+                // returns an empty list, which the check below took for a half-set config.
+                mNrarfcnRangeListForRsrpBoost = null;
+            } else if ((mNrRsrpBoost == null && mNrarfcnRangeListForRsrpBoost != null)
                     || (mNrRsrpBoost != null && mNrarfcnRangeListForRsrpBoost == null)
                     || (mNrRsrpBoost != null && mNrarfcnRangeListForRsrpBoost != null
                     && mNrRsrpBoost.length != mNrarfcnRangeListForRsrpBoost.size())) {
